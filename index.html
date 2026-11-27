@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>霓虹音阶跑酷 · Chroma Melody Run</title>
+<style>
+  :root {
+    --red: #FF3B5C;
+    --blue: #00B4FF;
+    --yellow: #FFD600;
+    --bg-dark: #070914;
+    --panel-bg: rgba(11, 15, 32, 0.86);
+    --border-glass: rgba(255, 255, 255, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background-color: var(--bg-dark);
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #fff; touch-action: none;
+  }
+  #game-canvas { display: block; width: 100%; height: 100%; background: #070914; }
+
+  /* 边缘光晕：随玩家颜色呼吸 */
+  #edge-glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    box-shadow: inset 0 0 42px 6px rgba(255, 59, 92, 0.40), inset 0 0 110px 10px rgba(255, 59, 92, 0.14);
+    transition: box-shadow 0.14s ease-out;
+  }
+
+  /* 顶部 HUD */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 15;
+    padding: 12px 16px; display: flex; justify-content: space-between;
+    align-items: flex-start; pointer-events: none; font-variant-numeric: tabular-nums;
+  }
+  .hud-left { display: flex; flex-direction: column; gap: 6px; }
+  #hud-dist { font-size: 26px; font-weight: 900; letter-spacing: 1px; text-shadow: 0 0 14px rgba(0,180,255,0.6); }
+  #hud-score { font-size: 15px; font-weight: 700; color: #FFD600; text-shadow: 0 0 10px rgba(255,214,0,0.45); }
+  #hud-combo { font-size: 13px; font-weight: 800; color: #4DFF9E; opacity: 0.9; min-height: 18px; }
+  .hud-right { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  #hud-tier { font-size: 12px; font-weight: 800; color: rgba(255,255,255,0.75); letter-spacing: 2px; }
+  #hud-next { display: flex; gap: 6px; align-items: center; }
+  .next-chip { width: 22px; height: 10px; border-radius: 3px; opacity: 0.95; }
+  .next-chip.spike { background: repeating-linear-gradient(45deg,#8A93A8,#8A93A8 3px,#39404f 3px,#39404f 6px); }
+  #hud-best { font-size: 11px; color: rgba(255,255,255,0.5); }
+
+  /* 中央提示 */
+  #center-toast {
+    position: fixed; left: 50%; top: 30%; transform: translateX(-50%);
+    z-index: 16; font-size: 24px; font-weight: 900; letter-spacing: 4px;
+    opacity: 0; pointer-events: none; transition: opacity 0.18s, transform 0.18s;
+    text-shadow: 0 0 18px rgba(255,255,255,0.6);
+  }
+  #center-toast.show { opacity: 1; transform: translateX(-50%) translateY(-10px); }
+
+  /* 覆盖层 */
+  .overlay-screen {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(4, 6, 16, 0.72); backdrop-filter: blur(8px);
+    display: flex; align-items: center; justify-content: center; padding: 18px;
+  }
+  .overlay-screen.hidden { display: none; }
+  .modal-card {
+    width: 100%; max-width: 460px; background: var(--panel-bg);
+    border: 1px solid var(--border-glass); border-radius: 20px;
+    padding: 26px 24px; text-align: center;
+    box-shadow: 0 18px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04) inset;
+  }
+  .game-logo {
+    font-size: 34px; font-weight: 900; letter-spacing: 3px; line-height: 1.15;
+    background: linear-gradient(92deg, #FF3B5C 0%, #FFD600 38%, #00B4FF 72%, #B84DFF 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 16px rgba(184,77,255,0.35));
+  }
+  .game-subtitle { margin-top: 6px; font-size: 11px; color: rgba(255,255,255,0.55); letter-spacing: 3px; font-weight: 700; }
+  .version-tag {
+    display: inline-block; margin-top: 8px; font-size: 10px; letter-spacing: 2px; font-weight: 800;
+    color: rgba(255,255,255,0.45); border: 1px solid rgba(255,255,255,0.16);
+    padding: 3px 10px; border-radius: 999px;
+  }
+  .howto { margin-top: 16px; text-align: left; font-size: 13px; line-height: 1.9; color: rgba(255,255,255,0.82); }
+  .howto b { color: #fff; }
+  .howto .k {
+    display: inline-block; min-width: 20px; text-align: center; font-weight: 900; font-size: 12px;
+    padding: 1px 7px; margin: 0 2px; border-radius: 5px; background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.22); color: #fff;
+  }
+  .melody-note { margin-top: 12px; font-size: 12px; color: #E3B3FF; line-height: 1.7; }
+  .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 6px; }
+  .result-item { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px 8px; }
+  .r-label { font-size: 11px; color: rgba(255,255,255,0.55); font-weight: 700; letter-spacing: 1px; }
+  .r-val { font-size: 22px; font-weight: 900; margin-top: 3px; }
+  .action-row { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .primary-btn {
+    width: 100%; max-width: 280px; padding: 13px 18px; border: none; border-radius: 14px;
+    background: linear-gradient(92deg, #FF3B5C, #B84DFF); color: #fff;
+    font-size: 16px; font-weight: 900; letter-spacing: 2px; cursor: pointer;
+    box-shadow: 0 8px 26px rgba(255, 59, 92, 0.35);
+  }
+  .primary-btn:active { transform: scale(0.97); }
+  .secondary-btn {
+    width: 100%; max-width: 280px; padding: 11px 18px; border-radius: 14px; cursor: pointer;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.85); font-size: 14px; font-weight: 700; letter-spacing: 1px;
+  }
+  .secondary-btn:active { transform: scale(0.97); }
+
+  /* 底部触控按钮 */
+  #touch-controls {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
+    display: flex; gap: 10px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+  .tc-btn {
+    flex: 1; height: 62px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.22);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 900; letter-spacing: 2px; color: rgba(255,255,255,0.9);
+    background: rgba(255,255,255,0.07); backdrop-filter: blur(6px);
+    cursor: pointer; transition: transform 0.08s;
+  }
+  .tc-btn.pressed { transform: scale(0.94); filter: brightness(1.35); }
+  .tc-btn.c-red    { background: rgba(255,59,92,0.2);  border-color: rgba(255,59,92,0.55); }
+  .tc-btn.c-blue   { background: rgba(0,180,255,0.2);  border-color: rgba(0,180,255,0.55); }
+  .tc-btn.c-yellow { background: rgba(255,214,0,0.18); border-color: rgba(255,214,0,0.5); }
+  .tc-btn.jump { flex: 1.3; background: rgba(184,77,255,0.2); border-color: rgba(184,77,255,0.5); }
+
+  @media (min-width: 900px) and (pointer: fine) {
+    #touch-controls { display: none; }
+  }
+  #pause-mini {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 15; font-size: 11px; letter-spacing: 2px; font-weight: 800;
+    color: rgba(255,255,255,0.4); pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="edge-glow"></div>
+  <div id="pause-mini">OPT · 1127C</div>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div id="hud-dist">0 m</div>
+      <div id="hud-score">0</div>
+      <div id="hud-combo"></div>
+    </div>
+    <div class="hud-right">
+      <div id="hud-tier">律动 Lv.0</div>
+      <div id="hud-next"></div>
+      <div id="hud-best"></div>
+    </div>
+  </div>
+  <div id="center-toast"></div>
+
+  <!-- 开始界面 -->
+  <div class="overlay-screen" id="start-screen">
+    <div class="modal-card">
+      <div class="game-logo">霓虹音阶跑酷</div>
+      <div class="game-subtitle">CHROMA MELODY RUN · 跑酷即演奏</div>
+      <div class="version-tag">OPT · 1127C 简化创新版</div>
+      <div class="howto">
+        <b>你跑过的每一步，都在奏响一首曲子。</b><br>
+        赛道色带逼近时，按下对应颜色：<br>
+        <span class="k">1</span><span class="k">J</span> 红 = 音符 C&nbsp;&nbsp;
+        <span class="k">2</span><span class="k">K</span> 蓝 = 音符 E&nbsp;&nbsp;
+        <span class="k">3</span><span class="k">L</span> 黄 = 音符 G<br>
+        <span class="k">空格</span>/<span class="k">↑</span> 跳过灰色尖刺带<br>
+        踩错颜色 0.15 秒内改回可极限救回，否则出局。<br>
+        <b>连击越高，配器越满</b>：6 连击加贝斯 · 12 连击加节拍 · 20 连击加和弦垫。
+      </div>
+      <div class="melody-note">♪ 红=C5 蓝=E5 黄=G5 —— 你的连击就是这个世界的编曲师</div>
+      <div class="action-row">
+        <button class="primary-btn" id="btn-start">开始演奏 (空格)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 结算界面 -->
+  <div class="overlay-screen hidden" id="gameover-screen">
+    <div class="modal-card">
+      <div class="game-logo">旋律中断</div>
+      <div class="game-subtitle" id="death-reason">踩中异色色带</div>
+      <div class="result-grid">
+        <div class="result-item">
+          <div class="r-label">奔跑距离</div>
+          <div class="r-val" id="res-dist" style="color:#00B4FF;">0 m</div>
+        </div>
+        <div class="result-item">
+          <div class="r-label">最终得分</div>
+          <div class="r-val" id="res-score" style="color:#FFD600;">0</div>
+        </div>
+        <div class="result-item">
+          <div class="r-label">最高连击</div>
+          <div class="r-val" id="res-combo" style="color:#4DFF9E;">0</div>
+        </div>
+        <div class="result-item">
+          <div class="r-label">PERFECT 切色</div>
+          <div class="r-val" id="res-perfect" style="color:#FF6B84;">0</div>
+        </div>
+      </div>
+      <div style="font-size:12px;color:rgba(255,255,255,0.55);" id="res-best">历史最佳 · 0 分 / 0 m</div>
+      <div class="action-row">
+        <button class="primary-btn" id="btn-restart">再来一局 (空格)</button>
+        <button class="secondary-btn" id="btn-menu">返回首页</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 暂停界面 -->
+  <div class="overlay-screen hidden" id="pause-screen">
+    <div class="modal-card" style="max-width:380px;">
+      <div class="game-logo">已暂停</div>
+      <div class="game-subtitle">PAUSED · 旋律在等你回来</div>
+      <div class="action-row">
+        <button class="primary-btn" id="btn-resume">继续演奏 (P)</button>
+        <button class="secondary-btn" id="btn-pause-restart">重新开始</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 触控按钮 -->
+  <div id="touch-controls">
+    <div class="tc-btn c-red" data-act="red">红</div>
+    <div class="tc-btn c-blue" data-act="blue">蓝</div>
+    <div class="tc-btn c-yellow" data-act="yellow">黄</div>
+    <div class="tc-btn jump" data-act="jump">跳</div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ============ 常量 ============
+  const COLORS = {
+    red:    { hex: '#FF3B5C', rgb: [255,59,92],   note: 523.25, name: '红' },  // C5
+    blue:   { hex: '#00B4FF', rgb: [0,180,255],   note: 659.25, name: '蓝' },  // E5
+    yellow: { hex: '#FFD600', rgb: [255,214,0],  note: 783.99, name: '黄' }   // G5
+  };
+  const SPIKE_RGB = [138, 147, 168];
+  const REST_RGB = [16, 20, 38];
+
+  const ROAD_W = 8.4;          // 路面世界宽度
+  const FOCAL = 640;           // 透视焦距
+  const CAM_Z = -7.2;          // 相机在玩家后方
+  const CAM_H = 4.6;           // 相机高度
+  const PLAYER_Z = 0;          // 玩家所在 z
+  const VISIBLE_Z = 150;       // 前方可视距离
+  const UNITS_PER_METER = 2.0;
+
+  const GRAVITY = 42.0;
+  const JUMP_VEL = 14.2;
+  const INITIAL_SPEED = 17.0;
+  const SPEED_STEP_PER_100M = 1.7;
+  const MAX_SPEED = 42.0;
+  const GRACE_WINDOW = 0.15;   // 踩错救回窗口
+  const PERFECT_WINDOW = 0.24; // PERFECT 切色窗口
+  const SPIKE_LEN = 5.0;
+  const NOTE_LEN = 13.0;
+  const REST_LEN = 7.0;
+
+  // 连击配器分层
+  const TIER_BASS = 6, TIER_HAT = 12, TIER_PAD = 20;
+
+  const BEST_KEY = 'chroma-melody-run-best-v1';
+
+  // ============ DOM ============
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const edgeGlow = document.getElementById('edge-glow');
+  const hudDist = document.getElementById('hud-dist');
+  const hudScore = document.getElementById('hud-score');
+  const hudCombo = document.getElementById('hud-combo');
+  const hudTier = document.getElementById('hud-tier');
+  const hudNext = document.getElementById('hud-next');
+  const hudBest = document.getElementById('hud-best');
+  const centerToast = document.getElementById('center-toast');
+  const startScreen = document.getElementById('start-screen');
+  const gameoverScreen = document.getElementById('gameover-screen');
+  const pauseScreen = document.getElementById('pause-screen');
+
+  let W = 0, H = 0, DPR = 1, horizonY = 0;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    horizonY = H * 0.40;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ============ 音频引擎（跑酷即演奏） ============
+  const music = {
+    ctx: null, master: null, inited: false,
+    init() {
+      if (this.inited) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.5;
+      const comp = this.ctx.createDynamicsCompressor();
+      this.master.connect(comp); comp.connect(this.ctx.destination);
+      this.inited = true;
+    },
+    resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+    // 音符：三角波 + 轻微 detune 双振荡
+    note(freq, dur = 0.34, gainV = 0.22, type = 'triangle') {
+      if (!this.inited) return;
+      const t = this.ctx.currentTime;
+      for (const det of [-4, 4]) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.value = freq; o.detune.value = det;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(gainV, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(this.master);
+        o.start(t); o.stop(t + dur + 0.05);
+      }
+    },
+    perfect(freq) {
+      this.note(freq, 0.4, 0.24);
+      this.note(freq * 2, 0.22, 0.1, 'sine');   // 高八度闪光
+    },
+    bass() {
+      if (!this.inited) return;
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 130.81; // C3
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = 420;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(f); f.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 0.35);
+    },
+    hat() {
+      if (!this.inited) return;
+      const t = this.ctx.currentTime;
+      const len = 0.05, buf = this.ctx.createBuffer(1, this.ctx.sampleRate * len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7000;
+      const g = this.ctx.createGain(); g.gain.value = 0.12;
+      src.connect(f); f.connect(g); g.connect(this.master);
+      src.start(t);
+    },
+    pad() {
+      // C 大三和弦垫：C4 E4 G4
+      for (const fr of [261.63, 329.63, 392.0]) this.note(fr, 1.4, 0.05, 'sine');
+    },
+    boom() { // 死亡音
+      if (!this.inited) return;
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(220, t);
+      o.frequency.exponentialRampToValueAtTime(48, t + 0.5);
+      g.gain.setValueAtTime(0.3, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      o.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 0.6);
+    },
+    save() { this.note(880, 0.18, 0.2, 'square'); }
+  };
+
+  // ============ 乐句生成器（让旋律有乐感） ============
+  const melody = {
+    phrase: [],      // 当前乐句的音符序列
+    phraseIdx: 0,    // 已消费步数
+    phraseCount: 0,  // 乐句代数
+    lastNote: 'red',
+    makePhrase() {
+      const steps = [];
+      const rhythm = [
+        [1,1,0,1, 1,0,1,1, 1,1,0,1, 0,1,1,0],
+        [1,0,1,1, 1,1,0,1, 1,0,1,0, 1,1,1,0],
+        [1,1,1,0, 1,1,0,1, 1,1,1,0, 1,0,1,1]
+      ][this.phraseCount % 3];
+      for (let i = 0; i < 16; i++) {
+        if (!rhythm[i]) { steps.push({ type: 'rest' }); continue; }
+        // 随机游走：C → E → G，偶尔回跳
+        const ids = ['red', 'blue', 'yellow'];
+        let ni;
+        const r = Math.random();
+        if (r < 0.55) {
+          const cur = ids.indexOf(this.lastNote);
+          ni = ids[(cur + (Math.random() < 0.5 ? 1 : 2)) % 3];
+        } else {
+          ni = ids[(Math.random() * 3) | 0];
+        }
+        this.lastNote = ni;
+        steps.push({ type: 'note', color: ni });
+        // 每 4~6 个音符夹一个尖刺带（随距离增密）
+      }
+      // 尖刺带：以固定概率替换某些音符步（前期少，后期多）
+      const spikeChance = Math.min(0.10 + state.dist / 4000, 0.22);
+      for (let i = 2; i < 15; i++) {
+        if (steps[i].type === 'note' && Math.random() < spikeChance) {
+          steps[i] = { type: 'spike' };
+        }
+      }
+      this.phrase = steps;
+      this.phraseIdx = 0;
+      this.phraseCount++;
+    },
+    nextStep() {
+      if (this.phraseIdx >= this.phrase.length) this.makePhrase();
+      const s = this.phrase[this.phraseIdx];
+      this.phraseIdx++;
+      // 新乐句开始：触发和弦垫
+      if (this.phraseIdx === 1 && this.phraseCount > 1 && state.combo >= TIER_PAD) music.pad();
+      return s;
+    }
+  };
+
+  // ============ 游戏状态 ============
+  const state = {
+    phase: 'menu',          // menu | playing | paused | over
+    dist: 0,                // 米
+    score: 0,
+    combo: 0, maxCombo: 0,
+    perfectCount: 0,
+    speed: INITIAL_SPEED,
+    playerColor: 'red',
+    playerY: 0, playerVY: 0, grounded: true,
+    wrongTimer: 0,          // 踩错宽容计时
+    lastSwitchAt: -10,      // 最近切色时间（ PERFECT 判定 ）
+    time: 0,
+    bands: [],              // { z0, z1, type, color, judged }
+    particles: [],
+    eq: [0, 0, 0, 0, 0, 0, 0, 0],  // 背景频谱能量
+    pulse: 0,               // 脉冲环强度
+    deathReason: '',
+    trail: []               // 拖尾残影
+  };
+
+  const best = JSON.parse(localStorage.getItem(BEST_KEY) || '{"score":0,"dist":0}');
+
+  function resetGame() {
+    Object.assign(state, {
+      phase: 'playing', dist: 0, score: 0, combo: 0, maxCombo: 0, perfectCount: 0,
+      speed: INITIAL_SPEED, playerColor: 'red', playerY: 0, playerVY: 0, grounded: true,
+      wrongTimer: 0, lastSwitchAt: -10, time: 0, bands: [], particles: [],
+      pulse: 0, deathReason: '', trail: []
+    });
+    melody.phrase = []; melody.phraseIdx = 0; melody.phraseCount = 0; melody.lastNote = 'red';
+    fillBands();
+    updateEdgeGlow();
+    updateHUD(true);
+  }
+
+  // ============ 色带生成与判定 ============
+  function fillBands() {
+    let rear = state.bands.length ? state.bands[state.bands.length - 1].z1 : 22;
+    while (rear < VISIBLE_Z) {
+      const s = melody.nextStep();
+      let len, type, color;
+      if (s.type === 'rest') { len = REST_LEN; type = 'rest'; color = null; }
+      else if (s.type === 'spike') { len = SPIKE_LEN; type = 'spike'; color = null; }
+      else { len = NOTE_LEN; type = 'note'; color = s.color; }
+      state.bands.push({ z0: rear, z1: rear + len, type, color, judged: false });
+      rear += len;
+    }
+  }
+
+  function switchColor(c) {
+    if (state.phase !== 'playing') return;
+    music.init(); music.resume();
+    if (c === state.playerColor) return;
+    state.playerColor = c;
+    state.lastSwitchAt = state.time;
+    state.trail.push({ color: c, t: state.time });
+    updateEdgeGlow();
+    music.note(COLORS[c].note, 0.12, 0.08, 'sine'); // 切色轻响
+  }
+
+  function triggerJump() {
+    if (state.phase !== 'playing') return;
+    music.init(); music.resume();
+    if (state.grounded) {
+      state.playerVY = JUMP_VEL;
+      state.grounded = false;
+    }
+  }
+
+  function judgeBand(b) {
+    // 音符带判定
+    if (b.type === 'note') {
+      if (b.color === state.playerColor) {
+        state.combo++;
+        state.maxCombo = Math.max(state.maxCombo, state.combo);
+        const perfect = (state.time - state.lastSwitchAt) <= PERFECT_WINDOW;
+        const mult = 1 + Math.floor(state.combo / 10);
+        let gain = 10 * mult;
+        if (perfect) { gain *= 2; state.perfectCount++; music.perfect(COLORS[b.color].note); showToast('PERFECT', COLORS[b.color].hex); spawnParticles(COLORS[b.color].rgb, 18); }
+        else { music.note(COLORS[b.color].note); spawnParticles(COLORS[b.color].rgb, 8); }
+        state.score += gain;
+        state.pulse = 1;
+        // 频谱能量注入
+        const slot = (b.color === 'red') ? 1 : (b.color === 'blue') ? 3 : 5;
+        state.eq[slot] = Math.min(1, state.eq[slot] + 0.7);
+        // 连击配器分层提示
+        if (state.combo === TIER_BASS) showToast('♪ 贝斯加入', '#B84DFF');
+        if (state.combo === TIER_HAT) showToast('♪♪ 节拍加入', '#00B4FF');
+        if (state.combo === TIER_PAD) showToast('♪♪♪ 和弦垫加入', '#FFD600');
+      } else {
+        // 踩错：进入宽容窗口
+        if (state.wrongTimer <= 0) state.wrongTimer = GRACE_WINDOW;
+      }
+    } else if (b.type === 'spike') {
+      if (state.playerY < 0.6) {
+        if (state.wrongTimer <= 0) { die('撞上尖刺带'); return; }
+      } else {
+        state.score += 25;
+        showToast('节拍踩点 +25', '#8A93A8');
+        music.hat();
+        state.pulse = 0.7;
+      }
+    }
+  }
+
+  function die(reason) {
+    state.phase = 'over';
+    state.deathReason = reason;
+    music.boom();
+    // 存最佳
+    if (state.score > best.score) { best.score = state.score; best.dist = state.dist; localStorage.setItem(BEST_KEY, JSON.stringify(best)); }
+    document.getElementById('death-reason').textContent = reason;
+    document.getElementById('res-dist').textContent = Math.floor(state.dist) + ' m';
+    document.getElementById('res-score').textContent = state.score;
+    document.getElementById('res-combo').textContent = state.maxCombo;
+    document.getElementById('res-perfect').textContent = state.perfectCount;
+    document.getElementById('res-best').textContent = '历史最佳 · ' + best.score + ' 分 / ' + Math.floor(best.dist) + ' m';
+    gameoverScreen.classList.remove('hidden');
+  }
+
+  function showToast(text, color) {
+    centerToast.textContent = text;
+    centerToast.style.color = color || '#fff';
+    centerToast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => centerToast.classList.remove('show'), 700);
+  }
+
+  function spawnParticles(rgb, n) {
+    const px = W / 2, py = playerScreenY();
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 220;
+      state.particles.push({
+        x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80,
+        life: 0.5 + Math.random() * 0.4, t: 0, rgb
+      });
+    }
+  }
+
+  // ============ 投影 ============
+  function project(x, y, z) {
+    const s = FOCAL / Math.max(z - CAM_Z, 0.4);
+    return { x: W / 2 + x * s, y: horizonY + (CAM_H - y) * s, s };
+  }
+  function playerScreenY() {
+    const p = project(0, state.playerY, PLAYER_Z);
+    return p.y;
+  }
+
+  // ============ 渲染 ============
+  function drawBackground() {
+    // 纵向渐变天空
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#070914');
+    grd.addColorStop(0.42, '#0B0F26');
+    grd.addColorStop(1, '#070914');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+
+    // 星星
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let i = 0; i < 40; i++) {
+      const sx = (i * 197.3) % W, sy = (i * 89.7) % (horizonY - 20);
+      const tw = 0.5 + 0.5 * Math.sin(state.time * 2 + i);
+      ctx.globalAlpha = 0.2 + 0.3 * tw;
+      ctx.fillRect(sx, sy, 1.6, 1.6);
+    }
+    ctx.globalAlpha = 1;
+
+    // EQ 频谱条（地平线上，随奏出的音符呼吸）
+    const n = state.eq.length, bw = Math.min(46, W / (n + 6)), gap = 8;
+    const totalW = n * bw + (n - 1) * gap;
+    let bx = W / 2 - totalW / 2;
+    for (let i = 0; i < n; i++) {
+      const hgt = 6 + state.eq[i] * 54;
+      const fade = 0.16 + state.eq[i] * 0.5;
+      const col = ['rgba(255,59,92,', 'rgba(0,180,255,', 'rgba(255,214,0,'][i % 3];
+      ctx.fillStyle = col + fade + ')';
+      ctx.fillRect(bx, horizonY - hgt - 14, bw, hgt);
+      bx += bw + gap;
+    }
+
+    // 地平线光带
+    const hgrd = ctx.createLinearGradient(0, horizonY - 26, 0, horizonY + 4);
+    hgrd.addColorStop(0, 'rgba(184,77,255,0)');
+    hgrd.addColorStop(1, 'rgba(184,77,255,0.28)');
+    ctx.fillStyle = hgrd;
+    ctx.fillRect(0, horizonY - 26, W, 30);
+
+    // 脉冲环
+    if (state.pulse > 0.02) {
+      const cy = horizonY;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (state.pulse * 0.35) + ')';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(W / 2, cy, 90 + (1 - state.pulse) * 260, (90 + (1 - state.pulse) * 260) * 0.32, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawRoad() {
+    const halfW = ROAD_W / 2;
+    // 从远到近绘制色带
+    for (let i = state.bands.length - 1; i >= 0; i--) {
+      const b = state.bands[i];
+      if (b.z1 < CAM_Z + 1.5) continue;
+      const z0 = Math.max(b.z0, CAM_Z + 1.5), z1 = b.z1;
+      const pA = project(-halfW, 0, z1), pB = project(halfW, 0, z1);
+      const pC = project(halfW, 0, z0), pD = project(-halfW, 0, z0);
+
+      let rgb;
+      if (b.type === 'note') rgb = COLORS[b.color].rgb;
+      else if (b.type === 'spike') rgb = SPIKE_RGB;
+      else rgb = REST_RGB;
+
+      const nearness = 1 - Math.min(b.z0 / VISIBLE_Z, 1); // 越近越亮
+      const alpha = 0.28 + nearness * 0.55;
+      const grd = ctx.createLinearGradient(0, pA.y, 0, pD.y);
+      grd.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(alpha * 0.55).toFixed(3)})`);
+      grd.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`);
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y);
+      ctx.lineTo(pC.x, pC.y); ctx.lineTo(pD.x, pD.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 边缘亮线
+      ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(0.25 + nearness * 0.5).toFixed(2)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y); ctx.lineTo(pD.x, pD.y);
+      ctx.stroke();
+
+      // 尖刺带：绘制三角刺
+      if (b.type === 'spike' && b.z0 > CAM_Z + 3) {
+        ctx.fillStyle = 'rgba(220,228,245,0.85)';
+        const spikes = 6;
+        for (let k = 0; k < spikes; k++) {
+          const sx0 = -halfW + (k * ROAD_W / spikes);
+          const sx1 = -halfW + ((k + 0.5) * ROAD_W / spikes);
+          const sx2 = -halfW + ((k + 1) * ROAD_W / spikes);
+          const base = project(sx0, 0, b.z0);
+          const tip = project(sx1, 2.2, b.z0);
+          const base2 = project(sx2, 0, b.z0);
+          ctx.beginPath();
+          ctx.moveTo(base.x, base.y);
+          ctx.lineTo(tip.x, tip.y);
+          ctx.lineTo(base2.x, base2.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      // 音符带：即将判定的高亮描边
+      if (b.type === 'note' && !b.judged && b.z0 < 26) {
+        ctx.strokeStyle = `rgba(255,255,255,${0.25 + nearness * 0.5})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pD.x, pD.y); ctx.lineTo(pC.x, pC.y);
+        ctx.stroke();
+      }
+    }
+    // 两侧霓虹栏杆
+    for (const side of [-1, 1]) {
+      const near = project(side * halfW, 0.4, CAM_Z + 2.5);
+      const far = project(side * halfW, 0.4, VISIBLE_Z);
+      const grd = ctx.createLinearGradient(0, far.y, 0, near.y);
+      grd.addColorStop(0, 'rgba(184,77,255,0.05)');
+      grd.addColorStop(1, 'rgba(184,77,255,0.5)');
+      ctx.strokeStyle = grd;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(far.x, far.y); ctx.lineTo(near.x, near.y);
+      ctx.stroke();
+    }
+  }
+
+  function drawPlayer() {
+    const p = project(0, state.playerY, PLAYER_Z);
+    const size = 26 * p.s / (FOCAL / (PLAYER_Z - CAM_Z));
+    const c = COLORS[state.playerColor];
+
+    // 拖尾残影
+    for (const t of state.trail) {
+      const age = state.time - t.t;
+      if (age > 0.28) continue;
+      const a = (1 - age / 0.28) * 0.3;
+      const tc = COLORS[t.color];
+      ctx.fillStyle = `rgba(${tc.rgb[0]},${tc.rgb[1]},${tc.rgb[2]},${a.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y - size * 0.5, size * 0.55, size * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 光晕
+    const glow = ctx.createRadialGradient(p.x, p.y - size * 0.5, 2, p.x, p.y - size * 0.5, size * 2.4);
+    glow.addColorStop(0, `rgba(${c.rgb[0]},${c.rgb[1]},${c.rgb[2]},0.55)`);
+    glow.addColorStop(1, `rgba(${c.rgb[0]},${c.rgb[1]},${c.rgb[2]},0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(p.x - size * 2.6, p.y - size * 3, size * 5.2, size * 5.2);
+
+    // 本体：胶囊体
+    ctx.fillStyle = c.hex;
+    ctx.beginPath();
+    ctx.roundRect(p.x - size * 0.42, p.y - size * 1.05, size * 0.84, size * 1.05, size * 0.4);
+    ctx.fill();
+    // 眼睛
+    ctx.fillStyle = '#070914';
+    const eyeY = p.y - size * 0.72;
+    ctx.beginPath(); ctx.arc(p.x - size * 0.16, eyeY, size * 0.09, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x + size * 0.16, eyeY, size * 0.09, 0, Math.PI * 2); ctx.fill();
+    // 落地阴影
+    const gp = project(0, 0, PLAYER_Z);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    const shH = Math.max(2, size * 0.2 * (1 - Math.min(state.playerY / 6, 0.8)));
+    ctx.beginPath();
+    ctx.ellipse(gp.x, gp.y, size * 0.5, shH, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawParticles() {
+    for (const pt of state.particles) {
+      const a = Math.max(0, 1 - pt.t / pt.life);
+      ctx.fillStyle = `rgba(${pt.rgb[0]},${pt.rgb[1]},${pt.rgb[2]},${(a * 0.9).toFixed(2)})`;
+      ctx.fillRect(pt.x, pt.y, 3.5, 3.5);
+    }
+  }
+
+  // ============ HUD ============
+  function updateEdgeGlow() {
+    const c = COLORS[state.playerColor].rgb;
+    edgeGlow.style.boxShadow =
+      `inset 0 0 42px 6px rgba(${c[0]},${c[1]},${c[2]},0.42), inset 0 0 110px 10px rgba(${c[0]},${c[1]},${c[2]},0.15)`;
+  }
+
+  function updateHUD(force) {
+    hudDist.textContent = Math.floor(state.dist) + ' m';
+    hudScore.textContent = state.score;
+    hudCombo.textContent = state.combo >= 2 ? ('COMBO ×' + state.combo) : '';
+    const tier = state.combo >= TIER_PAD ? 3 : state.combo >= TIER_HAT ? 2 : state.combo >= TIER_BASS ? 1 : 0;
+    hudTier.textContent = '律动 Lv.' + tier;
+    hudBest.textContent = best.score > 0 ? ('最佳 ' + best.score) : '';
+    // 前方 4 段预告
+    let chips = '';
+    let shown = 0;
+    for (const b of state.bands) {
+      if (b.judged || b.z1 < PLAYER_Z) continue;
+      if (shown >= 4) break;
+      if (b.type === 'note') chips += `<div class="next-chip" style="background:${COLORS[b.color].hex}"></div>`;
+      else if (b.type === 'spike') chips += '<div class="next-chip spike"></div>';
+      else chips += '<div class="next-chip" style="background:rgba(255,255,255,0.14)"></div>';
+      shown++;
+    }
+    hudNext.innerHTML = chips;
+  }
+
+  // ============ 主循环 ============
+  let lastT = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastT) / 1000, 0.05);
+    lastT = now;
+
+    if (state.phase === 'playing') {
+      state.time += dt;
+      // 速度与距离
+      state.speed = Math.min(MAX_SPEED, INITIAL_SPEED + (state.dist / 100) * SPEED_STEP_PER_100M);
+      const move = state.speed * dt;
+      state.dist += move / UNITS_PER_METER;
+
+      // 色带前进
+      for (const b of state.bands) { b.z0 -= move; b.z1 -= move; }
+
+      // 判定：带前沿越过玩家
+      for (const b of state.bands) {
+        if (!b.judged && b.z0 <= PLAYER_Z) {
+          b.judged = true;
+          judgeBand(b);
+          if (state.phase !== 'playing') break;
+        }
+      }
+      // 清理已过的带
+      while (state.bands.length && state.bands[0].z1 < CAM_Z + 1) state.bands.shift();
+      fillBands();
+
+      // 宽容窗口计时
+      if (state.wrongTimer > 0) {
+        state.wrongTimer -= dt;
+        const curBand = state.bands.find(b => b.z0 <= PLAYER_Z && b.z1 > PLAYER_Z);
+        if (state.wrongTimer <= 0) {
+          if (curBand && curBand.type === 'note' && curBand.color === state.playerColor) {
+            // 极限救回
+            state.wrongTimer = 0;
+            music.save();
+            showToast('极限救回！', '#4DFF9E');
+          } else {
+            die('踩中异色色带');
+          }
+        }
+      }
+
+      // 跳跃物理
+      if (!state.grounded) {
+        state.playerVY -= GRAVITY * dt;
+        state.playerY += state.playerVY * dt;
+        if (state.playerY <= 0) { state.playerY = 0; state.playerVY = 0; state.grounded = true; }
+      }
+
+      // 衰减
+      for (let i = 0; i < state.eq.length; i++) state.eq[i] = Math.max(0, state.eq[i] - dt * 1.6);
+      state.pulse = Math.max(0, state.pulse - dt * 2.2);
+      state.trail = state.trail.filter(t => state.time - t.t < 0.3);
+
+      // 粒子
+      for (const pt of state.particles) { pt.t += dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 320 * dt; }
+      state.particles = state.particles.filter(pt => pt.t < pt.life);
+
+      updateHUD();
+    }
+
+    // 渲染（menu 状态也渲染背景以供开始页打底）
+    drawBackground();
+    if (state.phase !== 'menu') {
+      drawRoad();
+      drawPlayer();
+    } else {
+      // 菜单底景：静态跑道远影
+      state.time += dt;
+      for (let i = 0; i < state.eq.length; i++) state.eq[i] = Math.max(0, state.eq[i] - dt * 1.6);
+    }
+    drawParticles();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // ============ 输入 ============
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    const key = e.key.toLowerCase();
+
+    if (key === 'p' || e.code === 'Escape') {
+      if (state.phase === 'playing' || state.phase === 'paused') togglePause();
+      return;
+    }
+    if (state.phase === 'menu' || state.phase === 'over') {
+      if (e.code === 'Space' || e.code === 'Enter') { music.init(); music.resume(); startGame(); }
+      return;
+    }
+    if (state.phase !== 'playing') return;
+
+    if (key === '1' || key === 'j') switchColor('red');
+    else if (key === '2' || key === 'k') switchColor('blue');
+    else if (key === '3' || key === 'l') switchColor('yellow');
+    else if (key === 'w' || e.code === 'ArrowUp' || e.code === 'Space') triggerJump();
+  });
+
+  function togglePause() {
+    if (state.phase === 'playing') {
+      state.phase = 'paused';
+      pauseScreen.classList.remove('hidden');
+    } else if (state.phase === 'paused') {
+      state.phase = 'playing';
+      pauseScreen.classList.add('hidden');
+      lastT = performance.now();
+    }
+  }
+
+  function startGame() {
+    startScreen.classList.add('hidden');
+    gameoverScreen.classList.add('hidden');
+    resetGame();
+    lastT = performance.now();
+  }
+
+  document.getElementById('btn-start').addEventListener('click', () => { music.init(); music.resume(); startGame(); });
+  document.getElementById('btn-restart').addEventListener('click', () => { music.init(); music.resume(); startGame(); });
+  document.getElementById('btn-menu').addEventListener('click', () => {
+    gameoverScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+    state.phase = 'menu';
+  });
+  document.getElementById('btn-resume').addEventListener('click', togglePause);
+  document.getElementById('btn-pause-restart').addEventListener('click', () => {
+    pauseScreen.classList.add('hidden');
+    startGame();
+  });
+
+  // 触控按钮
+  document.querySelectorAll('.tc-btn').forEach(btn => {
+    const act = btn.dataset.act;
+    const press = (e) => {
+      e.preventDefault();
+      music.init(); music.resume();
+      btn.classList.add('pressed');
+      if (state.phase === 'menu' || state.phase === 'over') { startGame(); return; }
+      if (act === 'jump') triggerJump();
+      else switchColor(act);
+    };
+    const release = () => btn.classList.remove('pressed');
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
+  });
+
+  // 画布上滑跳跃
+  let tY0 = 0, tActive = false;
+  canvas.addEventListener('touchstart', (e) => {
+    if (!e.touches.length) return;
+    tY0 = e.touches[0].clientY; tActive = true;
+  }, { passive: true });
+  canvas.addEventListener('touchend', (e) => {
+    if (!tActive) return; tActive = false;
+    const dy = e.changedTouches[0].clientY - tY0;
+    if (dy < -30 && state.phase === 'playing') triggerJump();
+  }, { passive: true });
+
+  // 初始
+  hudBest.textContent = best.score > 0 ? ('最佳 ' + best.score) : '';
+  updateEdgeGlow();
+})();
+</script>
+</body>
+</html>
